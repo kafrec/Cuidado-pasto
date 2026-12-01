@@ -288,6 +288,27 @@
       <text x="60" y="48" class="r-s">Día</text><text x="60" y="78" class="r-n">${n}</text><text x="60" y="97" class="r-s">de ${TOTAL}</text></svg>`;
   }
 
+  const abiertos = new Set();
+  const lis = (a, cls) => `<ul${cls ? ` class="${cls}"` : ''}>${a.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+
+  function detalleHTML(id) {
+    const g = window.DETALLE && window.DETALLE[id];
+    if (!g) return '';
+    return `<details class="det" data-did="${id}"${abiertos.has(id) ? ' open' : ''}><summary>Cómo hacerlo, paso a paso</summary><div class="detb">
+      <p><b>Cuándo:</b> ${esc(g.cuando)}</p><p><b>Cuánto:</b> ${esc(g.cuanto)}</p>
+      <h4>Paso a paso</h4><ol>${g.pasos.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
+      <h4>Qué revisar</h4>${lis(g.revisar)}<h4>Señales de alerta</h4>${lis(g.alerta, 'al')}</div></details>`;
+  }
+
+  function faseGuiaHTML(p) {
+    const g = window.FASES_GUIA && window.FASES_GUIA[p];
+    if (!g) return '';
+    const did = 'fase' + p;
+    return `<details class="det fase-g" data-did="${did}"${abiertos.has(did) ? ' open' : ''}><summary>Guía de la fase ${p}: qué hacer y qué evitar</summary><div class="detb">
+      <p><b>Objetivo:</b> ${esc(g.objetivo)}</p><h4>Qué hacer</h4>${lis(g.hacer)}<h4>Qué evitar</h4>${lis(g.evitar, 'al')}
+      <h4>Señales de que va bien</h4>${lis(g.senales)}<h4>Cómo medir el riego</h4>${lis(window.GUIA_RIEGO || [])}</div></details>`;
+  }
+
   function renderHoy(center) {
     const root = $('tab-hoy');
     const oldStrip = root.querySelector('.strip');
@@ -322,7 +343,7 @@
       return `<button class="task ${s}" data-act="task" data-id="${x.id}"${fut ? ' disabled' : ''} aria-label="${esc(x.title)}: ${lab}. Toca para cambiar.">
         <span class="ic" aria-hidden="true">${ic}</span>
         <span class="tx"><b>${esc(x.title)}${x.req ? '' : '<span class="tag">opcional</span>'}</b><small>${esc(x.sub)}</small></span>
-        <span class="lab">${lab}</span></button>`;
+        <span class="lab">${lab}</span></button>${detalleHTML(x.id)}`;
     }).join('') : '<p class="small">No hay tareas para este día.</p>';
 
     const opt = (field, map) => Object.keys(map).map((v) =>
@@ -336,6 +357,7 @@
         <div class="info"><div class="fecha">${longDate(d)}</div>
           <span class="badge">Fase ${phaseOf(n)} · ${ph.name}</span>
           <div class="fase">${ph.rango}</div></div></div>
+      ${faseGuiaHTML(phaseOf(n))}
       ${banners}
       <div class="rule">Nunca riegues después de las 19:00. Sol directo sobre el pasto: 15:30 a 19:00.</div>
       <div class="card"><h2>Tareas del día</h2>
@@ -368,6 +390,151 @@
       strip.scrollLeft = b.offsetLeft - (strip.clientWidth - b.offsetWidth) / 2;
     } else strip.scrollLeft = sl;
     window.scrollTo(0, y);
+  }
+
+  /* ---------- Panel de indicadores ---------- */
+  function resumen() {
+    const tr = todayRaw(), last = Math.min(tr, TOTAL);
+    const dias = [];
+    for (let n = 1; n <= TOTAL; n++) {
+      const key = keyOf(dateOfDay(n)), r = rec(key), t = r.t || {};
+      const tareas = tasksFor(n), req = tareas.filter((x) => x.req);
+      let d = 0, s = 0;
+      req.forEach((x) => { if (t[x.id] === 'done') d++; else if (t[x.id] === 'skip') s++; });
+      const hechasTodas = tareas.filter((x) => t[x.id] === 'done').length;
+      const omitidasTodas = tareas.filter((x) => t[x.id] === 'skip').length;
+      dias.push({ n, key, r, req: req.length, d, s, hechasTodas, omitidasTodas, st: dayStatus(n), max: maxFor(key), fut: n > tr });
+    }
+    return { tr, last, dias };
+  }
+
+  function cumplDia(dd, tr) {
+    if (dd.fut) return { num: 0, den: 0 };
+    if (dd.n === tr) return { num: dd.d, den: dd.d };
+    return { num: dd.d, den: dd.req - dd.s };
+  }
+
+  function svgBarras(dias) {
+    const W = 340, H = 132, L = 30, B = 18, T = 8, ph = H - B - T, bw = (W - L) / TOTAL;
+    let s = `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Cumplimiento de cada día">`;
+    [0, 50, 100].forEach((v) => {
+      const y = T + ph * (1 - v / 100);
+      s += `<line class="gl" x1="${L}" x2="${W}" y1="${y}" y2="${y}"/><text class="ax" x="${L - 4}" y="${y + 3}" text-anchor="end">${v}%</text>`;
+    });
+    dias.forEach((dd, i) => {
+      const x = L + i * bw + 1;
+      if ([1, 7, 14, 21, 28].includes(dd.n)) s += `<text class="ax" x="${x + (bw - 2) / 2}" y="${H - 4}" text-anchor="middle">${dd.n}</text>`;
+      if (dd.fut) return;
+      const p = dd.req ? (dd.d + dd.s) / dd.req : 0.12;
+      const h = Math.max(3, ph * p);
+      const etiqueta = dd.req ? `Día ${dd.n}: ${dd.d} de ${dd.req} tareas hechas${dd.s ? `, ${dd.s} omitidas` : ''}` : `Día ${dd.n}: sin riego`;
+      s += `<rect class="b st-${dd.st}" x="${x.toFixed(1)}" y="${(T + ph - h).toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${h.toFixed(1)}" rx="2"><title>${etiqueta}</title></rect>`;
+    });
+    return s + '</svg>';
+  }
+
+  function svgTemperaturas(dias) {
+    const W = 340, H = 140, L = 30, B = 28, T = 8, ph = H - B - T, bw = (W - L) / TOTAL, lo = 10, hi = 35;
+    const yv = (v) => T + ph * (1 - (clamp(v, lo, hi) - lo) / (hi - lo));
+    let s = `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Temperatura máxima de cada día">`;
+    [10, 20, 30].forEach((v) => { s += `<line class="gl" x1="${L}" x2="${W}" y1="${yv(v)}" y2="${yv(v)}"/><text class="ax" x="${L - 4}" y="${yv(v) + 3}" text-anchor="end">${v}°</text>`; });
+    dias.forEach((dd, i) => {
+      const x = L + i * bw + 1;
+      if ([1, 7, 14, 21, 28].includes(dd.n)) s += `<text class="ax" x="${x + (bw - 2) / 2}" y="${H - 4}" text-anchor="middle">${dd.n}</text>`;
+      if (dd.max !== null) {
+        const y = yv(dd.max);
+        s += `<rect class="${dd.max >= 21 ? 'tb-hot' : 'tb-cool'}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${(T + ph - y).toFixed(1)}" rx="2"><title>Día ${dd.n}: máxima ${dd.max} °C</title></rect>`;
+      }
+      if (!dd.fut && dd.r.lluvia === 'si') s += `<circle class="rain" cx="${(x + (bw - 2) / 2).toFixed(1)}" cy="${H - 16}" r="3.4"><title>Día ${dd.n}: llovió</title></circle>`;
+    });
+    s += `<line class="thr" x1="${L}" x2="${W}" y1="${yv(21)}" y2="${yv(21)}"/><text class="ax thr-t" x="${W}" y="${yv(21) - 3}" text-anchor="end">21 °C: repaso</text>`;
+    return s + '</svg>';
+  }
+
+  function renderPanel() {
+    const { tr, last, dias } = resumen();
+    const st = stats();
+    const pasados = dias.filter((d) => d.n <= last);
+    let hechas = 0, omitidas = 0, faltantes = 0;
+    pasados.forEach((d) => {
+      hechas += d.hechasTodas; omitidas += d.omitidasTodas;
+      if (d.n < tr) faltantes += d.req - d.d - d.s;
+    });
+    let mejor = 0, run = 0;
+    pasados.forEach((d) => {
+      if (resolvedDay(d.n)) { run++; mejor = Math.max(mejor, run); } else if (d.n !== tr) run = 0;
+    });
+    const completos = pasados.filter((d) => d.r.tierra && d.r.color && d.r.lluvia).length;
+    const avance = Math.round((last / TOTAL) * 100);
+
+    const fases = [1, 2, 3].map((p) => {
+      let num = 0, den = 0;
+      dias.filter((d) => phaseOf(d.n) === p).forEach((d) => { const c = cumplDia(d, tr); num += c.num; den += c.den; });
+      const pct = den ? Math.round((num / den) * 100) : null;
+      return `<div class="prow"><div class="plab"><span>Fase ${p} · ${PHASES[p].name}</span><b>${pct === null ? 'aún no' : pct + '%'}</b></div>
+        <div class="pbar"><i style="width:${pct || 0}%"></i></div><div class="small">${PHASES[p].rango}</div></div>`;
+    }).join('');
+
+    const conColor = pasados.filter((d) => d.r.color);
+    const cuentaColor = { verde: 0, amarillento: 0, grisaceo: 0 };
+    conColor.forEach((d) => { cuentaColor[d.r.color]++; });
+    const ultimoColor = conColor.length ? conColor[conColor.length - 1] : null;
+    const timeline = dias.map((d) => `<i class="tl ${d.r.color && !d.fut ? d.r.color : 'nd'}" title="Día ${d.n}: ${d.r.color && !d.fut ? COLOR[d.r.color].toLowerCase() : 'sin dato'}"></i>`).join('');
+
+    const conTierra = pasados.filter((d) => d.r.tierra);
+    const cuentaTierra = { seca: 0, humeda: 0, encharcada: 0 };
+    conTierra.forEach((d) => { cuentaTierra[d.r.tierra]++; });
+    const segTierra = Object.keys(cuentaTierra).filter((k) => cuentaTierra[k]).map((k) =>
+      `<i class="seg t-${k}" style="flex:${cuentaTierra[k]}" title="${TIERRA[k]}: ${cuentaTierra[k]}">${cuentaTierra[k]}</i>`).join('');
+    const diasLluvia = pasados.filter((d) => d.r.lluvia === 'si').length;
+    const conLluvia = pasados.filter((d) => d.r.lluvia).length;
+
+    const conMax = dias.filter((d) => d.max !== null);
+    const calor = conMax.filter((d) => d.max >= 21).length;
+    const maxDia = conMax.reduce((a, d) => (a === null || d.max > a.max ? d : a), null);
+    const prom = conMax.length ? Math.round(conMax.reduce((a, d) => a + d.max, 0) / conMax.length) : null;
+
+    // Atención
+    const aviso = [];
+    const irA = (n, txt) => `<button class="link-i" data-act="go-day" data-n="${n}">${txt}</button>`;
+    if (tr >= 1 && tr <= TOTAL) {
+      const hoy = dias[tr - 1];
+      if (hoy.req && hoy.d + hoy.s < hoy.req) aviso.push({ a: false, h: `Hoy tienes ${hoy.req - hoy.d - hoy.s} tarea(s) pendiente(s). ${irA(tr, 'Ir a hoy')}` });
+    }
+    const falt = pasados.filter((d) => d.n < tr && d.req - d.d - d.s > 0);
+    if (falt.length) aviso.push({ a: true, h: `Tareas sin marcar en ${falt.length} día(s): ${falt.slice(-6).map((d) => irA(d.n, shortDate(dateOfDay(d.n)))).join(', ')}${falt.length > 6 ? '…' : ''}. Si sí se hicieron, márcalas.` });
+    const sinReg = pasados.filter((d) => d.n < tr && !d.r.tierra && !d.r.color);
+    if (sinReg.length) aviso.push({ a: false, h: `${sinReg.length} día(s) sin registro de tierra ni color: ${sinReg.slice(-6).map((d) => irA(d.n, shortDate(dateOfDay(d.n)))).join(', ')}${sinReg.length > 6 ? '…' : ''}.` });
+    if (ultimoColor && ultimoColor.r.color !== 'verde') aviso.push({ a: true, h: `Último color registrado (${shortDate(dateOfDay(ultimoColor.n))}): ${COLOR[ultimoColor.r.color].toLowerCase()}. ${ultimoColor.r.color === 'grisaceo' ? 'Dale un riego corto.' : 'Refuerza bordes y uniones.'}` });
+    const ultimaTierra = conTierra.length ? conTierra[conTierra.length - 1] : null;
+    if (ultimaTierra && ultimaTierra.r.tierra !== 'humeda') aviso.push({ a: true, h: `Última lectura de tierra (${shortDate(dateOfDay(ultimaTierra.n))}): ${TIERRA[ultimaTierra.r.tierra].toLowerCase()}. ${ultimaTierra.r.tierra === 'seca' ? 'Riega unos minutos antes de las 19:00.' : 'Salta el próximo riego.'}` });
+    const alertasHTML = aviso.length
+      ? `<ul class="tips">${aviso.map((x) => `<li class="${x.a ? 'alert' : ''}">${x.h}</li>`).join('')}</ul>`
+      : '<p class="small">✓ Todo en orden: no hay pendientes ni señales de alerta.</p>';
+
+    $('tab-panel').innerHTML = `
+      <div class="kpis">
+        <div class="kpi"><span>Cumplimiento</span><b>${st.pct === null ? '—' : st.pct + '%'}</b><small>tareas obligatorias hechas</small></div>
+        <div class="kpi"><span>Racha</span><b>${st.streak}</b><small>días al día · mejor: ${mejor}</small></div>
+        <div class="kpi"><span>Tareas</span><b>${hechas}</b><small>hechas · ${omitidas} omitidas · ${faltantes} sin marcar</small></div>
+        <div class="kpi"><span>Registro completo</span><b>${completos}/${pasados.length}</b><small>días con tierra, color y lluvia</small></div>
+        <div class="kpi"><span>Avance</span><b>${avance}%</b><small>día ${clamp(tr, 0, TOTAL)} de ${TOTAL}</small></div>
+        <div class="kpi"><span>Próximo hito</span><b>${esc(st.hito.big)}</b><small>${esc(st.hito.small)}</small></div>
+      </div>
+      <div class="card"><h2>Atención</h2>${alertasHTML}</div>
+      <div class="card"><h2>Cumplimiento por fase</h2>${fases}</div>
+      <div class="card"><h2>Cumplimiento día a día</h2>${svgBarras(dias)}
+        <div class="legend"><span><i style="background:var(--ok)"></i>Al día</span><span><i style="background:var(--part)"></i>Parcial</span><span><i style="background:var(--miss)"></i>Faltó</span><span><i style="background:var(--skip)"></i>Omitido</span><span><i style="background:var(--rest)"></i>Sin riego</span></div></div>
+      <div class="card"><h2>Temperatura máxima y lluvia</h2>${svgTemperaturas(dias)}
+        <div class="legend"><span><i style="background:var(--warm)"></i>21 °C o más</span><span><i style="background:var(--skip)"></i>Menos de 21 °C</span><span><i class="c" style="background:var(--rain)"></i>Llovió</span></div>
+        <p class="small">${conMax.length ? `${conMax.length} días con dato · promedio ${prom} °C · ${calor} con repaso obligatorio · máxima ${maxDia.max} °C el ${shortDate(dateOfDay(maxDia.n))}.` : 'Sin datos de temperatura.'} Edita la máxima de cualquier día en la pestaña Hoy.</p></div>
+      <div class="card"><h2>Color del pasto</h2><div class="tlgrid">${timeline}</div>
+        <div class="legend"><span><i class="c" style="background:#3fae4f"></i>Verde ${cuentaColor.verde}</span><span><i class="c" style="background:#e8c52e"></i>Amarillento ${cuentaColor.amarillento}</span><span><i class="c" style="background:#8d9690"></i>Grisáceo ${cuentaColor.grisaceo}</span><span><i class="c nd"></i>Sin dato</span></div>
+        <p class="small">${conColor.length ? `${Math.round((cuentaColor.verde / conColor.length) * 100)}% de los días registrados con pasto verde.` : 'Aún no hay registros de color.'}</p></div>
+      <div class="card"><h2>Humedad de la tierra</h2>
+        ${segTierra ? `<div class="stack">${segTierra}</div>` : '<p class="small">Aún no hay registros.</p>'}
+        <div class="legend"><span><i style="background:var(--part)"></i>Seca</span><span><i style="background:var(--ok)"></i>Húmeda</span><span><i style="background:var(--skip)"></i>Encharcada</span></div>
+        <p class="small">Llovió ${diasLluvia} de ${conLluvia} días con registro.</p></div>`;
   }
 
   function renderSeg() {
@@ -412,13 +579,14 @@
 
   function render(center) {
     if (tab === 'hoy') renderHoy(center);
+    else if (tab === 'panel') renderPanel();
     else if (tab === 'seg') renderSeg();
     else renderDatos();
   }
 
   function setTab(name) {
     tab = name;
-    ['hoy', 'seg', 'datos'].forEach((x) => { $('tab-' + x).hidden = x !== name; });
+    ['hoy', 'panel', 'seg', 'datos'].forEach((x) => { $('tab-' + x).hidden = x !== name; });
     document.querySelectorAll('.tabbar button').forEach((b) => {
       const on = b.dataset.tab === name;
       b.classList.toggle('on', on);
@@ -521,6 +689,13 @@
       e.target.value = '';
     }
   });
+
+  // Recuerda qué guías están abiertas para que no se cierren al re-dibujar.
+  document.addEventListener('toggle', (e) => {
+    const d = e.target;
+    if (!d || !d.dataset || !d.dataset.did) return;
+    if (d.open) abiertos.add(d.dataset.did); else abiertos.delete(d.dataset.did);
+  }, true);
 
   function refreshClock() {
     const a = document.activeElement;
