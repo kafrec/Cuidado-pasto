@@ -19,6 +19,14 @@
     '2026-11-21': 21, '2026-11-22': 24, '2026-11-23': 24, '2026-11-24': 27, '2026-11-25': 30, '2026-11-26': 27
   };
 
+  // Pronóstico en línea (Open-Meteo, gratis y sin clave) para Recoleta, Santiago.
+  const CLIMA_KEY = 'riego-pasto-clima';
+  const CLIMA_URL = 'https://api.open-meteo.com/v1/forecast?latitude=-33.4067&longitude=-70.6403'
+    + '&daily=temperature_2m_max,precipitation_sum,precipitation_probability_max'
+    + '&timezone=America%2FSantiago&past_days=3&forecast_days=10';
+  const CLIMA_VIGENCIA = 3 * 3600 * 1000; // se actualiza si el dato tiene más de 3 h
+  let clima = { at: 0, d: {} };
+
   const PHASES = [null,
     { name: 'Enraizamiento', desc: 'Riego diario en la mañana y repaso corto a las 15:00 si la máxima es de 21 °C o más.', rango: 'Días 1 a 14 · 15 al 28 nov' },
     { name: 'Transición', desc: 'Riego largo día por medio. Los días sin riego, revisa los bordes.', rango: 'Días 15 a 21 · 29 nov al 5 dic' },
@@ -136,7 +144,43 @@
   }
   function maxFor(key) {
     if (typeof state.max[key] === 'number') return state.max[key];
+    if (clima.d[key] && typeof clima.d[key].max === 'number') return clima.d[key].max;
     return key in FORECAST ? FORECAST[key] : null;
+  }
+
+  /* ---------- Pronóstico en línea ---------- */
+  try {
+    const c = JSON.parse(localStorage.getItem(CLIMA_KEY));
+    if (c && typeof c.at === 'number' && c.d && typeof c.d === 'object') clima = c;
+  } catch (e) { /* sin pronóstico guardado */ }
+
+  let climaBuscando = false;
+  function actualizarClima() {
+    if (climaBuscando || FAKE || !/^https?:$/.test(location.protocol)) return;
+    if (Date.now() - clima.at < CLIMA_VIGENCIA) return;
+    climaBuscando = true;
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    const corte = setTimeout(() => { if (ctl) ctl.abort(); }, 10000);
+    fetch(CLIMA_URL, ctl ? { signal: ctl.signal } : undefined)
+      .then((r) => { if (!r.ok) throw new Error('http'); return r.json(); })
+      .then((j) => {
+        const dd = j && j.daily;
+        if (!dd || !Array.isArray(dd.time)) throw new Error('formato');
+        const d = Object.assign({}, clima.d);
+        dd.time.forEach((k, i) => {
+          const mx = dd.temperature_2m_max && dd.temperature_2m_max[i];
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || typeof mx !== 'number' || !isFinite(mx)) return;
+          const mm = dd.precipitation_sum && dd.precipitation_sum[i];
+          const pr = dd.precipitation_probability_max && dd.precipitation_probability_max[i];
+          d[k] = { max: Math.round(mx), mm: typeof mm === 'number' ? mm : 0, prob: typeof pr === 'number' ? pr : null };
+        });
+        clima = { at: Date.now(), d };
+        try { localStorage.setItem(CLIMA_KEY, JSON.stringify(clima)); } catch (e) { /* sin guardar */ }
+        const a = document.activeElement;
+        if (!(a && /^(TEXTAREA|INPUT)$/.test(a.tagName))) render(false);
+      })
+      .catch(() => { /* sin conexión: se usa el último pronóstico guardado */ })
+      .then(() => { clearTimeout(corte); climaBuscando = false; });
   }
 
   /* ---------- Reglas del riego ---------- */
@@ -322,6 +366,10 @@
     if ((r.lluvia === 'si' || ayer.lluvia === 'si') && ef.tierra === 'humeda' && riegosHoy.length) {
       out.notes.push({ cls: 'info', txt: 'Llovió y la tierra está húmeda: el riego de hoy puede marcarse como omitido.' });
     }
+    const cl = clima.d[key];
+    if (cl && riegosHoy.length && !enchar && (cl.mm >= 2 || (cl.prob !== null && cl.prob >= 60 && cl.mm >= 0.5))) {
+      out.notes.push({ cls: 'info', txt: `El pronóstico para Recoleta anuncia lluvia hoy (${cl.mm} mm${cl.prob !== null ? `, ${cl.prob} % de probabilidad` : ''}): antes de regar, revisa la humedad de la tierra; si ya llovió lo suficiente, omite el riego.` });
+    }
     const manana = n < TOTAL ? maxFor(keyOf(dateOfDay(n + 1))) : null;
     if (manana !== null && manana >= CALOR) out.notes.push({ cls: 'info', txt: `Mañana se esperan ${manana} °C: revisa la humedad hoy en la tarde y riega temprano.` });
     return out;
@@ -392,7 +440,7 @@
     const hechas = req.filter((x) => t[x.id]).length;
     const pct = fut ? 0 : req.length ? Math.round((hechas / req.length) * 100) : 100;
     const m = maxFor(key), edited = typeof state.max[key] === 'number';
-    const fuente = edited ? 'editada por ti' : key in FORECAST ? 'pronóstico' : 'sin dato';
+    const fuente = edited ? 'editada por ti' : clima.d[key] ? 'pronóstico para Recoleta' : key in FORECAST ? 'pronóstico' : 'sin dato';
 
     let chips = '';
     for (let i = 1; i <= TOTAL; i++) {
@@ -789,11 +837,12 @@
     if (tab === 'hoy' && sel === todayRaw() && !(a && /^(TEXTAREA|INPUT)$/.test(a.tagName))) renderHoy(false);
   }
   setInterval(refreshClock, 60000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshClock(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshClock(); actualizarClima(); } });
 
   /* ---------- Inicio ---------- */
   $('aviso-almacen').hidden = storageOK;
   render(true);
+  actualizarClima();
 
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     // Si hay una versión nueva, se recarga una sola vez para mostrarla de inmediato.

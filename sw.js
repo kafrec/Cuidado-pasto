@@ -1,6 +1,6 @@
 /* Service worker: la app funciona sin conexión.
    Si cambias algún archivo, sube también el número de VERSION. */
-const VERSION = 'riego-pasto-v5';
+const VERSION = 'riego-pasto-v6';
 const FUENTES = ['fonts.googleapis.com', 'fonts.gstatic.com']; // Poppins: se guarda para uso sin conexión
 const ARCHIVOS = [
   './',
