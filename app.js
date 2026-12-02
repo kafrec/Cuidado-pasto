@@ -611,7 +611,7 @@
       <div class="card"><h2>Cumplimiento día a día</h2>${svgBarras(dias)}
         <div class="legend"><span><i style="background:var(--ok)"></i>Al día</span><span><i style="background:var(--part)"></i>Parcial</span><span><i style="background:var(--miss)"></i>Faltó</span><span><i style="background:var(--skip)"></i>Omitido</span><span><i style="background:var(--rest)"></i>Sin riego</span></div></div>
       <div class="card"><h2>Temperatura máxima y lluvia</h2>${svgTemperaturas(dias)}
-        <div class="legend"><span><i style="background:var(--warm)"></i>21 °C o más</span><span><i style="background:var(--skip)"></i>Menos de 21 °C</span><span><i class="c" style="background:var(--rain)"></i>Llovió</span></div>
+        <div class="legend"><span><i style="background:var(--warm)"></i>21 °C o más</span><span><i style="background:var(--sec)"></i>Menos de 21 °C</span><span><i class="c" style="background:var(--rain)"></i>Llovió</span></div>
         <p class="small">${conMax.length ? `${conMax.length} días con dato · promedio ${prom} °C · ${calor} con repaso obligatorio · máxima ${maxDia.max} °C el ${shortDate(dateOfDay(maxDia.n))}.` : 'Sin datos de temperatura.'} Edita la máxima de cualquier día en la pestaña Hoy.</p></div>
       <div class="card"><h2>Color del pasto</h2><div class="tlgrid">${timeline}</div>
         <div class="legend"><span><i class="c" style="background:#3fae4f"></i>Verde ${cuentaColor.verde}</span><span><i class="c" style="background:#e8c52e"></i>Amarillento ${cuentaColor.amarillento}</span><span><i class="c" style="background:#8d9690"></i>Grisáceo ${cuentaColor.grisaceo}</span><span><i class="c nd"></i>Sin dato</span></div>

@@ -1,10 +1,12 @@
 /* Service worker: la app funciona sin conexión.
    Si cambias algún archivo, sube también el número de VERSION. */
-const VERSION = 'riego-pasto-v3';
+const VERSION = 'riego-pasto-v4';
+const FUENTES = ['fonts.googleapis.com', 'fonts.gstatic.com']; // Poppins: se guarda para uso sin conexión
 const ARCHIVOS = [
   './',
   'index.html',
   'styles.css',
+  'tema.css',
   'app.js',
   'detalle.js',
   'manifest.webmanifest',
@@ -29,7 +31,23 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  const url = new URL(req.url);
+  if (req.method === 'GET' && FUENTES.includes(url.hostname)) {
+    e.respondWith(
+      caches.match(req).then((hit) => {
+        const red = fetch(req).then((res) => {
+          if (res && (res.ok || res.type === 'opaque')) {
+            const copia = res.clone();
+            caches.open(VERSION).then((c) => c.put(req, copia)).catch(() => {});
+          }
+          return res;
+        }).catch(() => hit);
+        return hit || red;
+      })
+    );
+    return;
+  }
+  if (req.method !== 'GET' || url.origin !== location.origin) return;
   e.respondWith(
     caches.match(req, { ignoreSearch: true }).then((hit) => {
       const red = fetch(req).then((res) => {
