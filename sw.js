@@ -1,6 +1,6 @@
 /* Service worker: la app funciona sin conexión.
    Si cambias algún archivo, sube también el número de VERSION. */
-const VERSION = 'riego-pasto-v4';
+const VERSION = 'riego-pasto-v5';
 const FUENTES = ['fonts.googleapis.com', 'fonts.gstatic.com']; // Poppins: se guarda para uso sin conexión
 const ARCHIVOS = [
   './',
@@ -48,16 +48,17 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (req.method !== 'GET' || url.origin !== location.origin) return;
-  e.respondWith(
-    caches.match(req, { ignoreSearch: true }).then((hit) => {
-      const red = fetch(req).then((res) => {
-        if (res && res.ok) {
-          const copia = res.clone();
-          caches.open(VERSION).then((c) => c.put(req, copia)).catch(() => {});
-        }
-        return res;
-      }).catch(() => hit || (req.mode === 'navigate' ? caches.match('index.html') : undefined));
-      return hit || red;
-    })
-  );
+  // Primero la red (siempre la versión más nueva si hay internet); sin conexión
+  // o con red muy lenta (más de 4 s), se usa lo guardado.
+  const desdeCache = () => caches.match(req, { ignoreSearch: true })
+    .then((hit) => hit || (req.mode === 'navigate' ? caches.match('index.html') : undefined));
+  const red = fetch(req, { cache: 'no-cache' }).then((res) => {
+    if (res && res.ok) {
+      const copia = res.clone();
+      caches.open(VERSION).then((c) => c.put(req, copia)).catch(() => {});
+    }
+    return res;
+  });
+  const lento = new Promise((_, rechazar) => setTimeout(rechazar, 4000));
+  e.respondWith(Promise.race([red, lento]).catch(desdeCache));
 });
