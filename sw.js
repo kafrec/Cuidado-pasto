@@ -1,6 +1,6 @@
 /* Service worker: la app funciona sin conexión.
    Si cambias algún archivo, sube también el número de VERSION. */
-const VERSION = 'riego-pasto-v2';
+const VERSION = 'riego-pasto-v3';
 const ARCHIVOS = [
   './',
   'index.html',

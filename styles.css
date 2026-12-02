@@ -237,3 +237,9 @@ textarea:focus, input:focus, button:focus-visible { outline: 3px solid var(--acc
 .seg.t-seca { background: var(--part); color: #1b1500; } .seg.t-humeda { background: var(--ok); } .seg.t-encharcada { background: var(--skip); }
 .link-i { all: unset; cursor: pointer; text-decoration: underline; font-weight: 700; }
 .tabbar button { font-size: .75rem; }
+
+/* ---- Tareas adaptadas ---- */
+.tag.ad { background: var(--accent-soft); color: var(--text); }
+.tagw { color: var(--warn-ink); background: var(--warn-bg); border-radius: 6px; padding: 2px 6px; margin-top: 4px; width: fit-content; font-weight: 600; }
+.card.adapt { border-color: var(--accent); }
+.card.adapt .banner { margin: 8px 0; font-weight: 500; font-size: .92rem; }

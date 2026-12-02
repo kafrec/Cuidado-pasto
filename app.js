@@ -7,7 +7,9 @@
   const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
   const DIAS3 = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
   const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-  const TASK_IDS = ['manana', 'repaso', 'largo', 'bordes', 'profundo', 'prueba', 'corte'];
+  const TASK_IDS = ['manana', 'repaso', 'largo', 'bordes', 'profundo', 'prueba', 'corte', 'recup', 'rescate'];
+  const ADAPT_TITLES = { recup: 'Riego de recuperación', rescate: 'Riego corto de rescate' };
+  const CALOR = 27; // máxima desde la cual se adapta el riego
   const TIERRA = { seca: 'Seca', humeda: 'Húmeda', encharcada: 'Encharcada' };
   const COLOR = { verde: 'Verde', amarillento: 'Amarillento', grisaceo: 'Grisáceo' };
   const LLUVIA = { si: 'Sí', no: 'No' };
@@ -222,7 +224,7 @@
   function mensaje(n) {
     const nw = now(), h = nw.getHours() + nw.getMinutes() / 60;
     const tasks = tasksFor(n), t = rec(keyOf(dateOfDay(n))).t || {};
-    const am = tasks.find((x) => ['manana', 'largo', 'profundo'].includes(x.id));
+    const am = tasks.find((x) => ['manana', 'largo', 'profundo'].includes(x.id)) || adaptacion(n).tasks.find((x) => x.id === 'recup');
     const rep = tasks.find((x) => x.id === 'repaso');
     if (h >= 19) return { cls: 'stop', txt: 'Ya no riegues hoy. Pasadas las 19:00 el pasto queda húmedo toda la noche.' };
     if (h >= 15.5) return { cls: 'sol', txt: 'Sol directo sobre el pasto: si se ve grisáceo, dale un riego corto (antes de las 19:00).' };
@@ -253,6 +255,75 @@
     if (r.lluvia === 'si') {
       out.push({ txt: r.tierra === 'humeda' ? 'Llovió y la tierra está húmeda: puedes marcar el riego como omitido.' : 'Llovió: revisa la tierra bajo el rollo antes de decidir si riegas o lo omites.' });
     }
+    return out;
+  }
+
+  /* ---------- Adaptación según cumplimiento y clima (solo para hoy) ---------- */
+  const RIEGOS = ['manana', 'largo', 'profundo'];
+
+  function adaptacion(n) {
+    const out = { tasks: [], notes: [], tags: {} };
+    if (n !== todayRaw() || n < 1 || n > TOTAL) return out;
+    const key = keyOf(dateOfDay(n)), r = rec(key), t = r.t || {};
+    const base = tasksFor(n);
+    const riegosHoy = base.filter((x) => RIEGOS.includes(x.id));
+    const ayer = rec(keyOf(dateOfDay(Math.max(1, n - 1))));
+    const ef = (r.tierra || r.color) ? r : ayer; // estado de hoy; si aún no registras, el de ayer
+    const enchar = ef.tierra === 'encharcada'; // con tierra encharcada no se sugiere regar
+
+    // 1) Hitos que quedaron pendientes (últimos 7 días): se arrastran hasta marcarlos.
+    for (let o = Math.max(1, n - 7); o < n; o++) {
+      const to = rec(keyOf(dateOfDay(o))).t || {};
+      tasksFor(o).forEach((x) => {
+        if ((x.id === 'corte' || x.id === 'prueba') && !to[x.id]) {
+          out.tasks.push({ ...x, req: false, adapt: true, origin: o, title: `${x.title} (pendiente)`, sub: `Quedó pendiente del ${shortDate(dateOfDay(o))}. ${x.sub}` });
+        }
+      });
+    }
+    if (out.tasks.some((x) => x.id === 'corte') && r.lluvia === 'si') out.tags.corte = 'Llovió hoy: espera a que el pasto esté seco para cortar';
+
+    // 2) Riegos que faltaron ayer o anteayer.
+    const falto = (p) => {
+      if (p < 1) return false;
+      const tp = rec(keyOf(dateOfDay(p))).t || {};
+      return tasksFor(p).some((x) => RIEGOS.includes(x.id) && x.req && !tp[x.id]);
+    };
+    if (falto(n - 1)) {
+      if (enchar) {
+        out.notes.push({ cls: 'sol', txt: 'Ayer no quedó marcado el riego, pero la tierra está encharcada: no recuperes el riego, deja que drene.' });
+      } else if (!riegosHoy.length) {
+        out.tasks.push({ id: 'recup', title: ADAPT_TITLES.recup, sub: 'Ayer faltó el riego programado: hazlo hoy en la mañana (antes de las 19:00).', req: false, adapt: true });
+        out.notes.push({ cls: 'sol', txt: 'Ayer no quedó marcado el riego. Si sí regaste, márcalo en ese día; si no, hoy toca un riego de recuperación.' });
+      } else {
+        out.notes.push({ cls: 'sol', txt: 'Ayer no quedó marcado el riego: hoy riega con unos 20 % más de tiempo y revisa bordes y uniones. Si sí regaste, márcalo en ese día.' });
+      }
+      if (falto(n - 2)) out.notes.push({ cls: 'stop', txt: 'Van dos días sin riego marcado. Mira si las esquinas se enroscan o el pasto se ve grisáceo: si es así, riega profundo hoy en la mañana y haz un repaso a las 15:00.' });
+    }
+    if (n > 1 && ayer.t && ayer.t.recup === 'done' && riegosHoy.length) {
+      out.notes.push({ cls: 'info', txt: 'Ayer hiciste el riego de recuperación: hoy riega normal, o más corto si la tierra sigue húmeda.' });
+    }
+
+    // 3) Clima y estado del pasto (hoy; si aún no registras, lo de ayer).
+    const max = maxFor(key);
+    if (max !== null && max >= CALOR && !enchar) {
+      if (riegosHoy.length) out.tags[riegosHoy[0].id] = `Calor (${max} °C): alarga el riego un 20 % aprox.`;
+      else out.tasks.push({ id: 'rescate', title: 'Riego corto por calor', sub: `Máxima de ${max} °C: 3 a 5 minutos en bordes y uniones, antes de las 19:00.`, req: false, adapt: true });
+    }
+    if ((ef.tierra === 'seca' || ef.color === 'grisaceo') && !enchar && !out.tasks.some((x) => x.id === 'rescate')) {
+      out.tasks.push({
+        id: 'rescate', title: ADAPT_TITLES.rescate, req: false, adapt: true,
+        sub: ef.color === 'grisaceo' ? 'Pasto grisáceo: 3 a 5 minutos ahora, antes de las 19:00.' : 'Tierra seca: unos minutos ahora, antes de las 19:00.'
+      });
+    }
+    if (enchar) {
+      riegosHoy.forEach((x) => { out.tags[x.id] = 'Tierra encharcada: mejor omitir este riego'; });
+      out.notes.push({ cls: 'info', txt: 'La tierra estaba encharcada: salta el próximo riego y deja que drene.' });
+    }
+    if ((r.lluvia === 'si' || ayer.lluvia === 'si') && ef.tierra === 'humeda' && riegosHoy.length) {
+      out.notes.push({ cls: 'info', txt: 'Llovió y la tierra está húmeda: el riego de hoy puede marcarse como omitido.' });
+    }
+    const manana = n < TOTAL ? maxFor(keyOf(dateOfDay(n + 1))) : null;
+    if (manana !== null && manana >= CALOR) out.notes.push({ cls: 'info', txt: `Mañana se esperan ${manana} °C: revisa la humedad hoy en la tarde y riega temprano.` });
     return out;
   }
 
@@ -336,15 +407,27 @@
     else banners += `<div class="banner info">Estás viendo un día pasado. Puedes editarlo.</div>`;
     notasDia(n).forEach((x) => { banners += `<div class="banner ok">${esc(x)}</div>`; });
 
-    const taskHTML = tasks.length ? tasks.map((x) => {
-      const s = t[x.id] || '';
+    // Ajustes adaptativos (solo para hoy) y tareas adaptadas ya registradas en días pasados
+    const ad = isToday ? adaptacion(n) : { tasks: [], notes: [], tags: {} };
+    Object.keys(ADAPT_TITLES).forEach((id) => {
+      if (t[id] && !ad.tasks.some((x) => x.id === id)) ad.tasks.push({ id, title: ADAPT_TITLES[id], sub: 'Tarea adaptada de ese día', req: false, adapt: true });
+    });
+
+    const taskBtn = (x) => {
+      const s = (x.origin ? (rec(keyOf(dateOfDay(x.origin))).t || {}) : t)[x.id] || '';
       const lab = s === 'done' ? 'Hecho' : s === 'skip' ? 'Omitido' : 'Pendiente';
       const ic = s === 'done' ? '✓' : s === 'skip' ? '–' : '';
-      return `<button class="task ${s}" data-act="task" data-id="${x.id}"${fut ? ' disabled' : ''} aria-label="${esc(x.title)}: ${lab}. Toca para cambiar.">
+      const tag = ad.tags[x.id];
+      return `<button class="task ${s}" data-act="task" data-id="${x.id}"${x.origin ? ` data-origin="${x.origin}"` : ''}${fut ? ' disabled' : ''} aria-label="${esc(x.title)}: ${lab}. Toca para cambiar.">
         <span class="ic" aria-hidden="true">${ic}</span>
-        <span class="tx"><b>${esc(x.title)}${x.req ? '' : '<span class="tag">opcional</span>'}</b><small>${esc(x.sub)}</small></span>
+        <span class="tx"><b>${esc(x.title)}${x.adapt ? '<span class="tag ad">adaptada</span>' : x.req ? '' : '<span class="tag">opcional</span>'}</b><small>${esc(x.sub)}</small>${tag ? `<small class="tagw">⚠ ${esc(tag)}</small>` : ''}</span>
         <span class="lab">${lab}</span></button>${detalleHTML(x.id)}`;
-    }).join('') : '<p class="small">No hay tareas para este día.</p>';
+    };
+    const taskHTML = tasks.length ? tasks.map(taskBtn).join('') : '<p class="small">No hay tareas para este día.</p>';
+    const adaptHTML = (ad.notes.length || ad.tasks.length) ? `<div class="card adapt"><h2>Ajustes de hoy</h2>
+      <div class="small">Según lo que falta por hacer y el clima.</div>
+      ${ad.notes.map((x) => `<div class="banner ${x.cls}">${esc(x.txt)}</div>`).join('')}
+      ${ad.tasks.map(taskBtn).join('')}</div>` : '';
 
     const opt = (field, map) => Object.keys(map).map((v) =>
       `<button class="opt${r[field] === v ? ' on' : ''}" data-act="opt" data-field="${field}" data-val="${v}"${fut ? ' disabled' : ''} aria-pressed="${r[field] === v}">${map[v]}</button>`).join('');
@@ -366,6 +449,7 @@
         ${taskHTML}
         ${tasks.length ? '<div class="small">Toca una tarea: pendiente → hecho → omitido.</div>' : ''}
       </div>
+      ${adaptHTML}
       <div class="card"><h2>Temperatura máxima</h2>
         <div class="maxrow"><div class="lbl small">Considera el repaso de las 15:00 (${fuente})</div>
           <button class="step" data-act="max-step" data-d="-1" aria-label="Bajar un grado">−</button>
@@ -501,6 +585,7 @@
       const hoy = dias[tr - 1];
       if (hoy.req && hoy.d + hoy.s < hoy.req) aviso.push({ a: false, h: `Hoy tienes ${hoy.req - hoy.d - hoy.s} tarea(s) pendiente(s). ${irA(tr, 'Ir a hoy')}` });
     }
+    adaptacion(tr).tasks.filter((x) => x.origin).forEach((x) => aviso.push({ a: true, h: `${esc(x.title)}. ${irA(tr, 'Ir a hoy')}` }));
     const falt = pasados.filter((d) => d.n < tr && d.req - d.d - d.s > 0);
     if (falt.length) aviso.push({ a: true, h: `Tareas sin marcar en ${falt.length} día(s): ${falt.slice(-6).map((d) => irA(d.n, shortDate(dateOfDay(d.n)))).join(', ')}${falt.length > 6 ? '…' : ''}. Si sí se hicieron, márcalas.` });
     const sinReg = pasados.filter((d) => d.n < tr && !d.r.tierra && !d.r.color);
@@ -647,7 +732,9 @@
     if (act === 'go-day') { sel = +b.dataset.n; return setTab('hoy'); }
     if (act === 'task') {
       if (sel > todayRaw()) return;
-      const r = ensure(keyOf(dateOfDay(sel))), id = b.dataset.id, cur = r.t[id];
+      // Las tareas pendientes de días anteriores se marcan en su día de origen.
+      const origen = b.dataset.origin ? +b.dataset.origin : sel;
+      const r = ensure(keyOf(dateOfDay(origen))), id = b.dataset.id, cur = r.t[id];
       if (!cur) r.t[id] = 'done'; else if (cur === 'done') r.t[id] = 'skip'; else delete r.t[id];
       saved(); return renderHoy(false);
     }
@@ -709,6 +796,12 @@
   render(true);
 
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    // Si hay una versión nueva, se recarga una sola vez para mostrarla de inmediato.
+    const teniaSW = !!navigator.serviceWorker.controller;
+    let recargado = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (teniaSW && !recargado) { recargado = true; location.reload(); }
+    });
     window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
   }
 })();

@@ -95,6 +95,30 @@ window.DETALLE = {
       'Nunca después de las 19:00.'
     ]
   },
+  recup: {
+    cuando: 'Hoy en la mañana, apenas puedas, y siempre antes de las 19:00.',
+    cuanto: 'Como un riego largo: unos 10 a 15 mm (230 a 345 L en tus 23 m²), en una o dos pasadas para que no escurra.',
+    pasos: [
+      'Antes de regar, levanta una esquina: si la tierra de abajo está seca, riega de inmediato.',
+      'Riega despacio y en dos tandas con 10 minutos de pausa, para que el agua se absorba.',
+      'Refuerza bordes y uniones, que son lo que más sufre cuando falta un riego.',
+      'Mañana vuelve al calendario normal; si la tierra sigue húmeda, riega más corto.'
+    ],
+    revisar: ['Esquinas enroscadas o color grisáceo.', 'Zonas con sol de tarde.'],
+    alerta: ['No compenses con riegos de noche: nunca después de las 19:00.', 'Si ayer sí regaste, marca el riego en ese día y omite este.']
+  },
+  rescate: {
+    cuando: 'Ahora mismo, siempre antes de las 19:00.',
+    cuanto: 'Corto: 3 a 5 minutos (1 a 3 mm), o solo en las zonas secas, grisáceas o con calor.',
+    pasos: [
+      'Toca la tierra y levanta una esquina para confirmar que está seca.',
+      'Moja con lluvia fina las zonas afectadas, sin empapar todo el pasto.',
+      'Vuelve a mirar en un par de horas: el color debería mejorar.',
+      'Anota el color y la tierra en el registro del día.'
+    ],
+    revisar: ['Bordes, uniones y franja con sol de 15:30 a 19:00.'],
+    alerta: ['Si se ve grisáceo otra vez al día siguiente, sube el tiempo del riego normal.']
+  },
   prueba: {
     cuando: 'Día 14 (28 nov), con el pasto seco en la superficie, a media mañana.',
     cuanto: 'No requiere agua.',
