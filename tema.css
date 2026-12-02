@@ -7,7 +7,7 @@
    Va después de styles.css y lo sobrescribe.
    ===================================================================== */
 :root {
-  --bg: #f8fbf9;               /* fondo gris muy claro */
+  --bg: #dff2e6;               /* fondo verde menta */
   --card: #ffffff;
   --text: #0b2a1e;             /* texto principal: verde bosque casi negro */
   --muted: #3f5e4e;            /* texto secundario */
@@ -72,8 +72,9 @@ body {
   font-size: 16px; font-weight: 400; line-height: 1.5; color: var(--text);
   background-color: var(--bg);
   background-image:
-    radial-gradient(760px 340px at 100% -60px, rgba(219, 58, 116, .09), transparent 70%),
-    radial-gradient(700px 420px at -15% 38%, rgba(31, 164, 99, .10), transparent 70%);
+    radial-gradient(760px 380px at 100% -40px, rgba(255, 143, 176, .38), transparent 70%),
+    radial-gradient(700px 460px at -15% 45%, rgba(31, 164, 99, .24), transparent 70%),
+    radial-gradient(600px 400px at 110% 95%, rgba(255, 143, 176, .22), transparent 70%);
   background-attachment: fixed;
 }
 button, input, textarea { font-family: inherit; }
